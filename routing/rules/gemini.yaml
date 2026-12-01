@@ -1,0 +1,19 @@
+payload:
+- DOMAIN,daily-cloudcode-pa.googleapis.com
+- DOMAIN,cloudcode-pa.googleapis.com
+- DOMAIN,aicode.googleapis.com
+- DOMAIN,generativelanguage.googleapis.com
+- DOMAIN,antigravity-pa.googleapis.com
+- DOMAIN,oauthaccountmanager.googleapis.com
+- DOMAIN,oauth2.googleapis.com
+- DOMAIN,play.googleapis.com
+- DOMAIN,www.googleapis.com
+- DOMAIN,clients4.google.com
+- DOMAIN-SUFFIX,gemini.google.com
+- DOMAIN-SUFFIX,aistudio.google.com
+- DOMAIN-SUFFIX,ai.google.dev
+- DOMAIN-SUFFIX,deepmind.com
+- DOMAIN-SUFFIX,deepmind.google
+- DOMAIN-SUFFIX,makersuite.google.com
+- DOMAIN-SUFFIX,gvt2.com
+- DOMAIN-SUFFIX,policies.google.com

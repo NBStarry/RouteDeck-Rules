@@ -81,3 +81,30 @@ python3 routing/desktop.test.py --mihomo /path/to/existing/mihomo
 第一条检查规则格式、策略边界、唯一缓存、组引用、地区名称及冲突。第二条使用现有内核、临时目录和 loopback 端点检查实际成员、末尾拒绝和空地区请求未直连；不会读取真实订阅或修改活动客户端。未指定内核时，内核检查明确跳过。
 
 原生定时更新和缓存使用独立临时内核验证；实际设备导入、运行结果、长期稳定性和用户验收分别记录。首启后与刷新后的身份一致不能补写未知的迁移前身份验证。候选公开可下载不代表设备切换完成。
+
+## Gemini / Antigravity 稳定分流与定期巡检
+
+[Verge 覆写脚本](gemini-verge-override.js)为 Gemini 和 Antigravity 提供独立的出口选择。默认顺序是 `Gemini-Fast` → `Gemini-Backup` → `US-Failover`；也可以在 `Gemini-Antigravity` 手动锁定一个池。候选由本机白名单决定，不限日本，也不按节点名称猜测实际出口。空池拒绝连接，不回退直连。Mihomo 每 120 秒探测固定 `gstatic` 地址；这只判断连通性，不自动检测地区漂移、账号权限或业务是否可用。
+
+### 在 Clash Verge Rev 导入
+
+1. 在「订阅」页检查当前 Profile 和已启用的覆写，备份其脚本。先在独立配置中测试，不要用通用脚本直接覆盖承载内网或公司 GitLab 的全局脚本。
+2. 在本机私有副本中调整脚本顶部的 `main`，让它将有序 `fast`、`backup`、`us` 白名单传给 `applyGeminiOverride`。展开节点用精确显示名，或用 `{name, source, type}`；文件来源用 `{provider, name, type}`，其中 `name` 是未加前缀的原始名称，`provider` 是配置中的 `type: file` 键，须有唯一 `additional-prefix`。核对来源、同源重名和真实协议：快速池仅 Hysteria2，备选和美国池仅 VLESS。不要把任何私有节点或订阅写入项目。默认空名单会拒绝命中流量，不是可直接启用的配置。
+3. 先针对候选运行目标内核 `-t`，再用独立环回端口验证实际规则链。通过后可在订阅的「扩展脚本」编辑器保存私有副本；如须并入全局脚本，在既有 `main` 的私有规则处理之后调用覆写函数，保留原有内网例外。安排合适窗口使用客户端原生「重新激活订阅」，再检查实际运行规则和选择器。保存脚本本身不等于运行配置已更新。
+
+[Gemini 规则](rules/gemini.yaml)包含 18 条 classical YAML 规则。Mihomo 对 [固定公共地址](https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/stable/v1/routing/rules/gemini.yaml) 每 86400 秒检查更新，规则缓存与脚本、节点分别管理。2026-12-01 已发布至 [`stable/v1` 提交 `a68b7fcea1396487ed6675c894c7da11c456d0ef`](https://github.com/NBStarry/RouteDeck-Rules/commit/a68b7fcea1396487ed6675c894c7da11c456d0ef)；匿名 HTTPS 回读返回 200，内容与本文件逐字节一致。Mihomo 1.19.29 在无缓存且拉取失败时已实测采用与本文件一致的内嵌 `payload`。检查远程更新时，以活动内核定点刷新回执和更新时间为准；一次手动刷新不代表已观察到完整 24 小时自动周期。
+
+### 定期复核节点
+
+使用现有 Python、PyYAML、Mihomo（PATH 或 Clash Verge 自带内核）和 `lsof`。仅输入本机已授权、展开了 `proxies` 的 YAML；不传订阅 URL。可在订阅刷新后或实际故障时手工巡检：
+
+```sh
+python3 -B routing/gemini-probe.py /path/to/local-nodes.yaml --rounds 3
+python3 -B routing/gemini-probe.test.py -v
+```
+
+工具先观测公网 IPv4，再读取 Google Terms 的 `Country version`，接着检查 Antigravity、aicode、Gemini API 根路径和 Gemini 网页。公网 IPv4 只在内存中比较；地区未知，出现 China/Hong Kong/Russia，或任一轮 IP、地区漂移，都不合格。无认证的 API 根路径 404 仅表示 HTTPS 到达，不代表鉴权或模型调用成功；Gemini Web 要求 200。工具不发送模型请求，不切换活动代理，不安装后台任务。
+
+报告用行序号标识节点，仅在 `qualified_names` 和 `whitelist_regex` 中保留通过安全格式检查的合格显示名。可用 `jq -r .whitelist_regex` 取可粘贴的表达式；空结果不会匹配任何节点。未知名称格式、协议或选项会跳过。默认跳过本身禁用节点证书校验的节点；仅在接受该节点传输风险时显式加 `--allow-node-insecure`，目标 HTTPS 仍检查证书与主机名。复核后手动更新私有白名单，不会自动接纳节点。
+
+2026-12-01 验证（Clash Verge Rev 2.5.2 / Mihomo 1.19.29）：候选通过 `-t`，无缓存冷启动后五个目标连续三轮命中 `Gemini-Antigravity`；两条优先出口各三轮公网 IPv4 和 Google 判区一致。有候选在对照复测中返回 302，`gstatic` 健康检查无法识别这类网页异常。随后通过客户端重新激活订阅，确认 Gemini 分流和 DNS IPv6 关闭；顶层 IPv6 以活动内核读回为准。未验证实际登录或模型调用。
