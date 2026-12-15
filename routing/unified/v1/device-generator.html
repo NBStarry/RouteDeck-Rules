@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>RouteDeck Unified v1 · 离线设备脚本生成器</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f6fa; --panel: #fff; --ink: #172238; --muted: #515e74; --rule: #d7dfea;
+      --field: #8d9ab0; --accent: #2254b8; --on-accent: #fff; --soft: #edf3ff; --danger: #ac301e;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #10151e; --panel: #191f2b; --ink: #f0f3fb; --muted: #b7c1d4; --rule: #39465d;
+        --field: #7c8aa0; --accent: #a6c6ff; --on-accent: #102346; --soft: #222f49; --danger: #ffa99a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--bg); font: 16px/1.6 var(--sans); }
+    main { max-width: 1080px; margin: auto; padding: clamp(16px, 4vw, 48px); overflow-wrap: anywhere; }
+    header { margin-bottom: 24px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(24px, 4vw, 34px); letter-spacing: -.025em; line-height: 1.35; }
+    h2, legend { font-size: 19px; font-weight: 650; padding: 0; }
+    p, small { display: block; color: var(--muted); font-size: 14px; margin-top: 6px; }
+    header p { font-size: 16px; }
+    .grid { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 20px; align-items: start; }
+    section { min-width: 0; background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; padding: clamp(16px, 3vw, 28px); }
+    fieldset { min-width: 0; margin: 0; padding: 0; border: none; }
+    label { display: block; font-weight: 600; margin: 20px 0 6px; }
+    code, pre, textarea { font-family: var(--mono); }
+    input, select, textarea, button { border: 1px solid var(--field); border-radius: 7px; color: var(--ink); background: var(--panel); font-size: 16px; }
+    input, select, textarea { display: block; width: 100%; min-width: 0; padding: 10px; min-height: 44px; }
+    input, select, button { font-family: inherit; }
+    input[type=file] { font-size: 14px; padding: 6px; }
+    input::file-selector-button { cursor: pointer; margin-right: 8px; border: none; border-radius: 4px; padding: 6px 10px; color: var(--accent); background: var(--soft); }
+    textarea { line-height: 1.5; resize: vertical; }
+    details, .actions, .note { margin-top: 20px; border-top: 1px solid var(--rule); padding-top: 16px; }
+    summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    button { cursor: pointer; min-height: 44px; padding: 8px 14px; font-weight: 550; }
+    .primary { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+    button:not(:disabled):hover { box-shadow: inset 0 0 0 1px var(--accent); text-decoration: underline; }
+    button:not(:disabled):active { opacity: .8; }
+    button:disabled, fieldset:disabled { opacity: .6; cursor: not-allowed; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    #status { padding: 12px 16px; margin-top: 16px; background: var(--soft); border-left: 3px solid var(--accent); color: var(--ink); }
+    #status.error { border-color: var(--danger); color: var(--danger); }
+    pre { margin-bottom: 0; white-space: pre-wrap; overflow: auto; max-height: 360px; font-size: 13px; }
+    @media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
+    @media (max-width: 420px) { button { width: 100%; } }
+  </style>
+  <script defer src="device-generator.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>RouteDeck Unified v1 · 设备脚本生成器</h1>
+    <p>在本机把公共策略和设备设置合成一个 JS 文件。普通桌面无需定制时，可直接使用 <code>policy.js</code>。</p>
+  </header>
+  <noscript>需启用 JavaScript，并保留同目录下的生成器脚本。</noscript>
+  <div class="grid">
+    <section aria-labelledby="files">
+      <h2 id="files">选择本机文件</h2>
+      <label for="public-source">公共脚本 policy.js</label>
+      <input type="file" id="public-source" accept=".js,text/javascript" aria-describedby="source-note">
+      <small id="source-note">请选择可信的 Unified v1 版本。这里只拼接文本，不执行或审计所选脚本。不要选择订阅文件。</small>
+      <label for="device-json">导入设备 JSON（可选）</label>
+      <input type="file" id="device-json" accept=".json,application/json" aria-describedby="json-note">
+      <small id="json-note">升级时载入之前导出的 v2 配置，核对后重新生成。JSON 不能直接导入客户端。</small>
+      <div class="note">
+        <strong>文件只在本地处理</strong>
+        <p>页面不联网，不保存输入。导出的 JSON 和脚本可能包含私有出站与设备身份信息，请勿上传或公开。</p>
+        <p>请在客户端给原始订阅绑定生成的脚本。生成成功不代表客户端已经应用分流。</p>
+      </div>
+    </section>
+    <section aria-label="设备配置与下载">
+      <fieldset id="settings">
+        <legend>设备设置</legend>
+        <label for="mode">使用模式</label>
+        <select id="mode">
+          <option value="public">公共分流</option>
+          <option value="android-tailscale">Android · FlClash 内置 Tailscale</option>
+        </select>
+        <fieldset id="tailscale-fields" hidden>
+          <legend class="note">复用已有 Tailscale 身份</legend>
+          <p>填写原来的四项设置。导入的其他 Tailscale 字段会保留；切回公共模式后不导出这部分。需要订阅 DNS 或完整的本机 DNS。</p>
+          <label for="ts-domain">Tailnet 完整域名</label>
+          <input id="ts-domain" placeholder="taildemo.ts.net" autocomplete="off" spellcheck="false">
+          <label for="ts-name">出站名称 name</label>
+          <input id="ts-name" autocomplete="off" spellcheck="false">
+          <label for="ts-hostname">主机名 hostname</label>
+          <input id="ts-hostname" autocomplete="off" spellcheck="false">
+          <label for="ts-state">身份目录 state-dir</label>
+          <input id="ts-state" autocomplete="off" spellcheck="false">
+          <small>仅把路径写进脚本，不读取目录内容。</small>
+        </fieldset>
+        <label for="patterns">排除节点（可选）</label>
+        <textarea id="patterns" rows="3" placeholder="^Demo-&#10;trial$" spellcheck="false" autocomplete="off" aria-describedby="patterns-note"></textarea>
+        <small id="patterns-note">每行一条 JavaScript 正则表达式，区分大小写，不加斜杠。对应 <code>excludePatterns</code>。</small>
+        <details>
+          <summary>私有出站、DNS 与 IPv6（可选）</summary>
+          <label for="extra">附加设置 · JSON 对象</label>
+          <textarea id="extra" rows="6" spellcheck="false" autocomplete="off" aria-describedby="extra-note">{}</textarea>
+          <small id="extra-note">可填写 <code>excludeNodeNames</code>、<code>privateProxies</code>、<code>privateGroups</code>、<code>privateRules</code>、<code>hosts</code>、<code>dns</code>、<code>ipv6</code>。不填时，公共模式由客户端管理 DNS。</small>
+        </details>
+      </fieldset>
+      <div class="actions">
+        <button type="button" class="primary" id="generate" disabled>生成并下载脚本</button>
+        <button type="button" id="export-config">导出设备 JSON</button>
+        <button type="button" id="clear">清空输入</button>
+      </div>
+      <p id="status" role="status" aria-live="polite" tabindex="-1">请选择公共脚本，或先填写并导出设备设置。</p>
+      <details>
+        <summary>预览生成脚本（含私有配置）</summary>
+        <pre id="output"></pre>
+      </details>
+    </section>
+  </div>
+</main>
+</body>
+</html>

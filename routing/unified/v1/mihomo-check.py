@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Parse four synthetic Unified configurations. Never start a proxy or load a profile."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+
+HERE = Path(__file__).resolve().parent
+CORE = Path('/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo')
+NODE = """
+const {main} = require(process.argv[1]);
+const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+process.stdout.write(JSON.stringify(main(input, 'synthetic')));
+"""
+
+
+def cases():
+    def subscription(*names):
+        return {'proxies': [{'name': name, 'type': 'ss', 'server': '192.0.2.1', 'port': 443,
+                             'cipher': 'aes-128-gcm', 'password': 'synthetic-only'} for name in names]}
+
+    yield 'desktop', subscription('US demo', 'SG demo', 'JP demo', 'TW demo', 'HK demo', 'DE CN2 GIA')
+    pc = subscription('JP demo', 'US demo')
+    pc['x-routedeck-local'] = {
+        'version': 1, 'allowCurrentProfile': True, 'excludeNodeNames': ['JP demo'],
+        'privateProxies': [{'name': 'OfficeExit', 'type': 'socks5', 'server': '192.0.2.2', 'port': 1080}],
+        'privateGroups': [{'name': 'Office', 'type': 'select', 'proxies': ['OfficeExit']}],
+        'privateRules': ['DOMAIN,office.example,Office', 'IP-CIDR,192.0.2.0/24,DIRECT,no-resolve'],
+        'hosts': {'office.example': '192.0.2.3'}, 'dns': {'enable': True, 'nameserver': ['192.0.2.53']}
+    }
+    yield 'pc-v1', pc
+    yield 'hk-only', subscription('HK demo', 'Macau demo')
+    android = subscription('SG demo', 'JP trial')
+    android['dns'] = {'nameserver': ['192.0.2.53'], 'enhanced-mode': 'fake-ip',
+                      'fake-ip-filter-mode': 'whitelist', 'fake-ip-filter': ['+.example.org', '*.example.net']}
+    android['x-routedeck-local'] = {
+        'version': 2, 'excludePatterns': ['trial$'],
+        'tailscale': {'domain': 'taildemo.ts.net', 'proxy': {
+            'name': 'Local-Tail', 'type': 'tailscale', 'hostname': 'synthetic-phone', 'state-dir': './synthetic-state'}}
+    }
+    yield 'android-tailscale', android
+
+
+def check(label, profile, node):
+    with tempfile.TemporaryDirectory(prefix='routedeck-unified-') as temp:
+        home = Path(temp).resolve()
+        home.chmod(0o700)
+        env = {'HOME': str(home), 'TMPDIR': str(home), 'XDG_CONFIG_HOME': str(home), 'PATH': os.defpath}
+        result = subprocess.run([node, '-e', NODE, str(HERE / 'policy.js')], input=json.dumps(profile),
+                                text=True, stdout=subprocess.PIPE, cwd=home, env=env, timeout=10, check=True)
+        config = json.loads(result.stdout)
+        if set(config) - {'proxies', 'proxy-groups', 'rule-providers', 'rules', 'dns', 'hosts', 'ipv6'}:
+            raise ValueError(f'{label}: unexpected top-level settings')
+        if len(config['rule-providers']) != 7 or config['rules'][-1] != 'MATCH,RouteDeck-Proxy':
+            raise ValueError(f'{label}: incomplete rules')
+        # JSON is valid YAML. Keep every generated provider, payload, proxy and rule intact.
+        path = home / 'config.yaml'
+        with path.open('x', encoding='utf-8') as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(result.stdout)
+        parsed = subprocess.run([str(CORE), '-t', '-d', str(home), '-f', str(path)], cwd=home,
+                                env=env, timeout=20, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if parsed.returncode:
+            raise SystemExit(f'{label}: verge-mihomo -t exit {parsed.returncode}\n{parsed.stdout.strip()}')
+        print(f'{label}: verge-mihomo -t exit 0; {len(config["proxy-groups"])} groups, '
+              f'{len(config["rules"])} rules, 7 providers')
+
+
+if __name__ == '__main__':
+    node = shutil.which('node')
+    if not node or not CORE.is_file() or not os.access(CORE, os.X_OK):
+        raise SystemExit('Require Node.js and the Clash Verge app with verge-mihomo installed.')
+    for label, profile in cases():
+        check(label, profile, node)

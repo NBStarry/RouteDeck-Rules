@@ -1,0 +1,65 @@
+# RouteDeck Unified v1
+
+[policy.js](policy.js) 将已经展开的 `proxies` 转换为一套固定的 Mihomo 分流配置。普通桌面不需要设备配置。脚本会**取代**订阅的规则、规则源和代理组，不保留上游端口、TUN、hosts 等设置。需要保留的内网出口、规则和 DNS 必须来自可信的本地层。
+
+## 选择入口
+
+- **桌面零配置**：将 `policy.js` 作为原始订阅的覆写脚本。`main(config)` 忽略客户端传入的第二个参数。输入不能是已转换过的结果，也不能有非空的 `proxy-providers`。
+- **PC 已有准备脚本**：先清除订阅自带的 `x-routedeck-local`，再写入本机配置，最后调用公共策略。该键是接口，**不是身份认证**；不要把订阅提供的同名字段当作本机授权。无法保证来源时，可使用下述生成器封装公共模式。
+- **设备定制或 Android 内置 Tailscale**：把 [离线生成页](device-generator.html) 和 [生成器](device-generator.js) 放在同一目录，直接打开 HTML。选择可信版本的 `policy.js`，填写设置或导入此前导出的设备 JSON，下载单个 JS 脚本。将该脚本绑定到原始订阅，不要再叠加公共脚本。
+
+页面只拼接源码文本，不执行所选文件，也不验证其可信性。生成脚本运行时会用本机设置**替换**上游标记。设备 JSON 仅用于升级或恢复；它和生成的 JS 都可能包含私密信息，请勿公开。页面不联网、不写浏览器存储。策略在客户端运行后，内核仍需要获取远程规则并做健康检查。
+
+## 分流结果
+
+| 入口 | 默认与候选顺序 |
+| --- | --- |
+| `RouteDeck-Gemini` | Gemini-Auto，随后是 SG → JP → US → TW → Other 各非空地区 |
+| `RouteDeck-OpenAI`、`RouteDeck-US` | AI-Auto，随后是 US → SG → JP → TW → Other 各非空地区 |
+| `RouteDeck-Proxy` | SG → JP → US → TW → HK（含澳门）→ Other，跳过空地区，不加入 DIRECT |
+
+两个 Auto 直接平铺公网节点，同地区保留输入顺序。Gemini-Auto 每 180 秒、AI-Auto 和地区池每 300 秒按需探测 `gstatic`。只有港澳节点时，三个 AI 入口和两个 Auto 各自直接选择拒绝终端，普通代理仍可用。清洗后没有公网节点则报错。
+
+节点按显示名分类。信息节点、显式排除项、不支持的协议、带 `dialer-proxy` 的公网节点及多主地区歧义项会跳过。重复或带逗号的流量提示不会中断转换，`0.5x流量`、`大流量`、`不限流量` 不会被当作提示。没有命中五个主地区时，先过滤禁用地区标记，再归入 Other；`德国 CN2 GIA` 不会被当成 CN。**名称和连通性不能证明出口地区、账号资格或模型可用性。** 不可信的节点可用精确名称或正则排除。所有节点均须有非空字符串名称；仅对保留的出站检查非法分隔符、重名和保留名冲突。
+
+规则从上到下为：本机私有规则 → Tailscale 例外（两者合并去重、保留首次位置）→ private → LAN → Gemini → OpenAI → US → direct → CN 域名 → CN IP → 其余走 Proxy。Gemini 先于 US，避免被宽泛 Google 规则截获。七个 HTTP 规则源经 `RouteDeck-Proxy` 每 86400 秒检查，缓存位于 `./rules/routedeck/unified-v1/`。四个 YAML 源内嵌 [Gemini](../../rules/gemini.yaml)、[OpenAI](../../rules/openai.yaml)、[US](../../rules/us.yaml)、[direct](../../rules/direct.yaml) 的 18／4／8／1 条规则；三个 MRS 源没有内嵌副本，首次加载依赖远程可用性。
+
+## 本地层与设备 JSON
+
+`x-routedeck-local` 可省略。提供时必须声明 `version`。v1 支持 `excludeNodeNames`、`privateProxies`、`privateGroups`、`privateRules`、`dns`、`hosts`；`allowCurrentProfile` 可省略，显式拒绝时停止转换。v2 另支持 `excludePatterns`、`ipv6`、`tailscale`。设备 JSON 使用 v2 并额外带 `mode`，生成器在写入本地层前移除 `mode`。
+
+公共模式示例：`{"version":2,"mode":"public","excludePatterns":["^Demo-","trial$"]}`。正则区分大小写，页面每行一条，不写两侧斜杠。附加设置栏只填额外字段组成的 JSON 对象，不重复填写模式、正则或 Tailscale。
+
+Android 模式示例（仅合成数据，实际使用时复用现有身份）：
+
+```json
+{
+  "version": 2,
+  "mode": "android-tailscale",
+  "tailscale": {
+    "domain": "taildemo.ts.net",
+    "proxy": {
+      "name": "Local-Tail",
+      "type": "tailscale",
+      "hostname": "demo-phone",
+      "state-dir": "./synthetic-state"
+    }
+  }
+}
+```
+
+- 私有组必须列出静态成员。组成员与私有代理的 `dialer-proxy` 只引用本地出站或 `DIRECT`、`REJECT`、`REJECT-DROP`，不能成环。私有规则还可指向四个顶层入口，不允许 `MATCH` 或上游规则源。完整依赖校验在策略转换时执行。
+- 普通模式默认 `ipv6: false`，不输出 DNS，交给客户端。显式提供本机 `dns` 时使用该对象，默认关闭 DNS IPv6。可用 `ipv6.global` 和 `ipv6.dns` 分别显式开关；单独设置 `ipv6.dns` 不会创建 DNS 配置。
+- Tailscale 默认开启顶层 IPv6、关闭 DNS IPv6。优先使用本机 `dns`，否则复用输入 DNS，两者都无效则报错。Tailnet 域名通过 `ts://` 解析，域名和两个网段在 LAN 直连前路由到 Tailscale。可用 `tailscale.cidr4`、`tailscale.cidr6` 覆盖默认的 `100.64.0.0/10`、`fd7a:115c:a1e0::/48`。
+- Fake-IP 黑名单添加域名例外；规则模式把真实 IP 例外放在首位；白名单转换为带 `MATCH,real-ip` 兜底的规则模式。无法安全转换的模式或通配符会报错。
+
+## 本地合成验证
+
+在仓库根目录执行。需要支持 `node:test` 和 `structuredClone` 的 Node.js、Python 3 及本机 Clash Verge 自带的 Mihomo；无需安装 npm 或 pip 包。
+
+```sh
+node --test routing/unified/v1/*.test.cjs
+python3 -B routing/unified/v1/mihomo-check.py
+```
+
+[策略测试](policy.test.cjs) 对照仓库已有的四份 YAML；[生成器测试](device-generator.test.cjs) 用内存中的表单事件及合成配置验证脚本。 [内核检查](mihomo-check.py) 在独立 `0700` 临时目录里分别解析桌面、PC v1、仅港澳、Android Tailscale 四个样本，保留完整规则和七个源，只运行 `verge-mihomo -t`。通过表示配置可解析，不代表已在真实客户端导入、下载了 MRS、登录了 Tailscale 或验证了实际流量。
