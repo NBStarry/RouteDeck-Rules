@@ -9,7 +9,10 @@ import tempfile
 
 
 HERE = Path(__file__).resolve().parent
-CORE = Path('/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo')
+CORES = (Path('/Applications/Clash Party.app/Contents/Resources/sidecar/mihomo'),
+         Path('/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo'))
+CORE = next((p for p in CORES if p.is_file() and os.access(p, os.X_OK)), None)
+RULE_COUNTS = {'desktop': 15, 'pc-v1': 17, 'hk-only': 15, 'android-tailscale': 15}
 TS_DIRECT = ['DOMAIN-SUFFIX,ts.net,DIRECT', 'IP-CIDR,100.64.0.0/10,DIRECT,no-resolve',
              'IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve']
 NODE = """
@@ -56,8 +59,10 @@ def check(label, profile, node):
         config = json.loads(result.stdout)
         if set(config) - {'proxies', 'proxy-groups', 'rule-providers', 'rules', 'dns', 'hosts', 'ipv6'}:
             raise ValueError(f'{label}: unexpected top-level settings')
-        if len(config['rule-providers']) != 7 or config['rules'][-1] != 'MATCH,RouteDeck-Proxy':
-            raise ValueError(f'{label}: incomplete rules')
+        providers = len(config['rule-providers'])
+        rules = len(config['rules'])
+        if providers != 10 or rules != RULE_COUNTS[label] or config['rules'][-1] != 'MATCH,RouteDeck-Proxy':
+            raise ValueError(f'{label}: unexpected rule chain ({rules} rules, {providers} providers)')
         local = profile.get('x-routedeck-local', {})
         if 'tailscale' in local:
             prefix = ['DOMAIN-SUFFIX,taildemo.ts.net,Local-Tail', 'IP-CIDR,100.64.0.0/10,Local-Tail,no-resolve',
@@ -76,14 +81,14 @@ def check(label, profile, node):
         parsed = subprocess.run([str(CORE), '-t', '-d', str(home), '-f', str(path)], cwd=home,
                                 env=env, timeout=20, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if parsed.returncode:
-            raise SystemExit(f'{label}: verge-mihomo -t exit {parsed.returncode}\n{parsed.stdout.strip()}')
-        print(f'{label}: verge-mihomo -t exit 0; {len(config["proxy-groups"])} groups, '
-              f'{len(config["rules"])} rules, 7 providers')
+            raise SystemExit(f'{label}: {CORE.name} -t exit {parsed.returncode}\n{parsed.stdout.strip()}')
+        print(f'{label}: {CORE.name} -t exit 0; {len(config["proxy-groups"])} groups, '
+              f'{rules} rules, {providers} providers')
 
 
 if __name__ == '__main__':
     node = shutil.which('node')
-    if not node or not CORE.is_file() or not os.access(CORE, os.X_OK):
-        raise SystemExit('Require Node.js and the Clash Verge app with verge-mihomo installed.')
+    if not node or CORE is None:
+        raise SystemExit('Require Node.js and Mihomo from Clash Party or Clash Verge.')
     for label, profile in cases():
         check(label, profile, node)

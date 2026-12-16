@@ -18,6 +18,8 @@ const fixed = [
   'RULE-SET,RouteDeck-private,DIRECT', 'GEOIP,LAN,DIRECT,no-resolve',
   'RULE-SET,RouteDeck-gemini,RouteDeck-Gemini', 'RULE-SET,RouteDeck-openai,RouteDeck-OpenAI',
   'RULE-SET,RouteDeck-us,RouteDeck-US', 'RULE-SET,RouteDeck-direct,DIRECT',
+  'RULE-SET,RouteDeck-apple-cn,DIRECT', 'RULE-SET,RouteDeck-microsoft-cn,DIRECT',
+  'RULE-SET,RouteDeck-steam-cn,DIRECT',
   'RULE-SET,RouteDeck-cn,DIRECT', 'RULE-SET,RouteDeck-cn-ip,DIRECT,no-resolve', 'MATCH,RouteDeck-Proxy'
 ];
 const desktopRules = [...tsDirect, ...fixed];
@@ -141,12 +143,15 @@ test('HK/MO-only subscriptions reject each AI entry directly while Proxy stays u
   assert.equal(out['proxy-groups'].length, 7);
 });
 
-test('seven providers: exact public URLs, unique caches, payload bytes and fixed rule order', () => {
+test('ten providers: exact URLs, safe cache paths, payloads and AI before domestic CDN rules', () => {
   const out = main(input('SG'));
   const providers = out['rule-providers'];
-  const mrs = {private: 'geosite/private', cn: 'geosite/cn', 'cn-ip': 'geoip/cn'};
+  const mrs = {
+    private: 'geosite/private', 'apple-cn': 'geosite/apple-cn', 'microsoft-cn': 'geosite/microsoft@cn',
+    'steam-cn': 'geosite/steam@cn', cn: 'geosite/cn', 'cn-ip': 'geoip/cn'
+  };
   const counts = {gemini: 18, openai: 4, us: 8, direct: 1};
-  assert.equal(Object.keys(providers).length, 7);
+  assert.equal(Object.keys(providers).length, 10);
   for (const key of Object.keys({...counts, ...mrs})) {
     const p = providers['RouteDeck-' + key];
     const format = mrs[key] ? 'mrs' : 'yaml';

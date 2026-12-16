@@ -176,6 +176,9 @@ function transform(config) {
   }
   for (const key of Object.keys(payloads)) provider(key, 'classical', 'yaml', raw + key + '.yaml');
   provider('private', 'domain', 'mrs', geo + 'geosite/private.mrs');
+  provider('apple-cn', 'domain', 'mrs', geo + 'geosite/apple-cn.mrs');
+  provider('microsoft-cn', 'domain', 'mrs', geo + 'geosite/microsoft@cn.mrs');
+  provider('steam-cn', 'domain', 'mrs', geo + 'geosite/steam@cn.mrs');
   provider('cn', 'domain', 'mrs', geo + 'geosite/cn.mrs');
   provider('cn-ip', 'ipcidr', 'mrs', geo + 'geoip/cn.mrs');
 
@@ -200,6 +203,9 @@ function transform(config) {
     'RULE-SET,RouteDeck-openai,RouteDeck-OpenAI',
     'RULE-SET,RouteDeck-us,RouteDeck-US',
     'RULE-SET,RouteDeck-direct,DIRECT',
+    'RULE-SET,RouteDeck-apple-cn,DIRECT',
+    'RULE-SET,RouteDeck-microsoft-cn,DIRECT',
+    'RULE-SET,RouteDeck-steam-cn,DIRECT',
     'RULE-SET,RouteDeck-cn,DIRECT',
     'RULE-SET,RouteDeck-cn-ip,DIRECT,no-resolve',
     'MATCH,RouteDeck-Proxy'

@@ -2,10 +2,10 @@
 
 RouteDeck Unified 使用你自己的订阅节点，让桌面和 Android 通过同一份 JavaScript 脚本为 AI 服务、国内站点和内网分流。
 
-**[固定版 v1.1.0（推荐）](https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/unified-v1.1.0/routing/unified/v1/policy.js)** · [滚动版 main](https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/main/routing/unified/v1/policy.js)（刷新覆写时获取最新代码）。二选一，固定版地址可直接复制：
+**[固定版 v1.2.0（推荐）](https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/unified-v1.2.0/routing/unified/v1/policy.js)** · [滚动版 main](https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/main/routing/unified/v1/policy.js)（刷新覆写时获取最新代码）。二选一，固定版地址可直接复制：
 
 ```text
-https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/unified-v1.1.0/routing/unified/v1/policy.js
+https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/unified-v1.2.0/routing/unified/v1/policy.js
 ```
 
 **订阅链接和脚本链接要分开填。** 请使用可信的原始订阅，节点须已展开为 `proxies`，不支持非空 `proxy-providers`。脚本会重建策略组、规则和规则源；已有内网配置请先备份。
@@ -20,7 +20,7 @@ https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/unified-v1.1.0/routin
 
 > 如果还要运行本地私有准备脚本，**务必关闭远程覆写和本地脚本的「全局」开关**，只在目标订阅按 `[本地脚本, RouteDeck Unified]` 的顺序绑定。不要让公共脚本执行两次。
 
-**系统级 Tailscale：** v1.1.0 在本地私有规则之后自动加入三条 `DIRECT` 规则：域名后缀 `ts.net`、IPv4 网段 `100.64.0.0/10`、IPv6 网段 `fd7a:115c:a1e0::/48`。无需填写私有域名。使用系统级 Tailscale 时，在系统代理绕过列表中保留 `*.ts.net` 和 `100.64.0.0/10`。
+**系统级 Tailscale：** v1.2.0 在本地私有规则之后自动加入三条 `DIRECT` 规则：域名后缀 `ts.net`、IPv4 网段 `100.64.0.0/10`、IPv6 网段 `fd7a:115c:a1e0::/48`。无需填写私有域名。使用系统级 Tailscale 时，在系统代理绕过列表中保留 `*.ts.net` 和 `100.64.0.0/10`。
 
 **Clash Verge Rev：** 支持订阅「扩展脚本」的版本可使用同一份 JS。导入原始订阅，右键该订阅 →「扩展脚本」，粘贴固定版 `policy.js` 的完整源码（不是 URL），保存并重新激活订阅，再按第 3 步启用规则模式和系统代理。
 
@@ -34,7 +34,7 @@ https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/unified-v1.1.0/routin
 
 ### B. 使用 FlClash 内置 Tailscale
 
-1. 将 [device-generator.html](https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/unified-v1.1.0/routing/unified/v1/device-generator.html)、[device-generator.js](https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/unified-v1.1.0/routing/unified/v1/device-generator.js) 和 [policy.js](https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/unified-v1.1.0/routing/unified/v1/policy.js) 另存到**同一目录**，保留原文件名和扩展名。可在电脑上离线打开 `device-generator.html`。
+1. 将 [device-generator.html](https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/unified-v1.2.0/routing/unified/v1/device-generator.html)、[device-generator.js](https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/unified-v1.2.0/routing/unified/v1/device-generator.js) 和 [policy.js](https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/unified-v1.2.0/routing/unified/v1/policy.js) 另存到**同一目录**，保留原文件名和扩展名。可在电脑上离线打开 `device-generator.html`。
 2. 在「公共脚本」中选择 `policy.js`，使用模式选「Android · FlClash 内置 Tailscale」（`android-tailscale`）。按下表填写自己的配置。已有身份请沿用原值，尤其不要随意改动身份目录。
 
    | 表单字段 | 合成示例，使用前替换 |
@@ -81,6 +81,7 @@ function main(config) {
 | `RouteDeck-Gemini` | Gemini、AI Studio 等。自动回退顺序 SG → JP → US → TW → Other，按需探测间隔 180 秒 |
 | `RouteDeck-OpenAI` / `RouteDeck-US` | 前者用于 ChatGPT、OpenAI，后者用于 Claude 等。共用 US → SG → JP → TW → Other，按需探测间隔 300 秒 |
 | `RouteDeck-direct` | 规则源，非可选策略组；`api.deepseek.com` 走 `DIRECT` |
+| `RouteDeck-apple-cn` / `RouteDeck-microsoft-cn` / `RouteDeck-steam-cn` | 命中这些规则的 Apple / Microsoft / Steam 国内更新与下载 CDN 流量默认走 `DIRECT` |
 | 私网 / LAN / CN | 私网域名、局域网、中国大陆域名和 IP 默认直连 |
 | `RouteDeck-Proxy` | 其余流量兜底。默认选首个非空地区：SG → JP → US → TW → HK（含澳门）→ Other，不回退到 `DIRECT` |
 
@@ -91,7 +92,7 @@ AI 策略组排除港澳。若只剩港澳节点，三个 AI 入口会指向 `Ro
 ## 30 秒生效自检
 
 - [ ] 「代理」页能看到 `RouteDeck-Gemini`、`RouteDeck-OpenAI`、`RouteDeck-US`、`RouteDeck-Proxy` 四个入口。
-- [ ] 「规则源」中有 7 个以 `RouteDeck-` 开头的条目，v1.1.0 内置的 `RouteDeck-gemini` 有 18 条规则。
+- [ ] 「规则源」中有 10 个以 `RouteDeck-` 开头的条目，v1.2.0 内置的 `RouteDeck-gemini` 有 18 条规则。
 - [ ] 用经过代理的浏览器打开 [Google Terms](https://policies.google.com/terms?hl=en)，查看 `Country version` 是否为非受限地区。这只是判区参考，不保证账号或模型可用。
 - [ ] 打开国内站点，在客户端「连接」中找到该请求，确认命中 `DIRECT`。
 

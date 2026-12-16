@@ -1,4 +1,4 @@
-# RouteDeck Unified v1.1.0
+# RouteDeck Unified v1.2.0
 
 [policy.js](policy.js) 将已经展开的 `proxies` 转换为一套固定的 Mihomo 分流配置。普通桌面不需要设备配置。脚本会**取代**订阅的规则、规则源和代理组，不保留上游端口、TUN、hosts 等设置。需要保留的内网出口、规则和 DNS 必须来自可信的本地层。
 
@@ -22,7 +22,11 @@
 
 节点按显示名分类。信息节点、显式排除项、不支持的协议、带 `dialer-proxy` 的公网节点及多主地区歧义项会跳过。重复或带逗号的流量提示不会中断转换，`0.5x流量`、`大流量`、`不限流量` 不会被当作提示。没有命中五个主地区时，先过滤禁用地区标记，再归入 Other；`德国 CN2 GIA` 不会被当成 CN。**名称和连通性不能证明出口地区、账号资格或模型可用性。** 不可信的节点可用精确名称或正则排除。所有节点均须有非空字符串名称；仅对保留的出站检查非法分隔符、重名和保留名冲突。
 
-规则从上到下为：本机私有规则 → Tailscale 例外（两者合并去重、保留首次位置）→ private → LAN → Gemini → OpenAI → US → direct → CN 域名 → CN IP → 其余走 Proxy。Gemini 先于 US，避免被宽泛 Google 规则截获。七个 HTTP 规则源经 `RouteDeck-Proxy` 每 86400 秒检查，缓存位于 `./rules/routedeck/unified-v1/`。四个 YAML 源内嵌 [Gemini](../../rules/gemini.yaml)、[OpenAI](../../rules/openai.yaml)、[US](../../rules/us.yaml)、[direct](../../rules/direct.yaml) 的 18／4／8／1 条规则；三个 MRS 源没有内嵌副本，首次加载依赖远程可用性。
+规则从上到下为：本机私有规则 → Tailscale 例外（两者合并去重、保留首次位置）→ private → LAN → Gemini → OpenAI → US → direct → Apple CN → Microsoft CN → Steam CN → CN 域名 → CN IP → 其余走 Proxy。Gemini 先于 US，避免被宽泛 Google 规则截获。
+
+**v1.2.0 新增国内 CDN 直连**：命中 MetaCubeX 的 `RouteDeck-apple-cn`、`RouteDeck-microsoft-cn` 或 `RouteDeck-steam-cn` 的更新和下载请求走 `DIRECT`。这三组规则排在 AI 规则之后，不会将三家服务的所有域名一律直连。
+
+10 个 HTTP 规则源经 `RouteDeck-Proxy` 每 86400 秒检查，缓存位于 `./rules/routedeck/unified-v1/`。四个 YAML 源内嵌 [Gemini](../../rules/gemini.yaml)、[OpenAI](../../rules/openai.yaml)、[US](../../rules/us.yaml)、[direct](../../rules/direct.yaml) 的 18／4／8／1 条规则；六个 MRS 源没有内嵌副本，首次加载依赖远程可用性。
 
 ### v1.1 的 Tailscale 路由
 
@@ -67,11 +71,11 @@ Android 模式示例（仅合成数据，实际使用时复用现有身份）：
 
 ## 本地合成验证
 
-在仓库根目录执行。需要支持 `node:test` 和 `structuredClone` 的 Node.js、Python 3 及本机 Clash Verge 自带的 Mihomo；无需安装 npm 或 pip 包。
+在仓库根目录执行。需要支持 `node:test` 和 `structuredClone` 的 Node.js、Python 3 及本机 Mihomo。优先使用 Clash Party 的内核，不存在或不可执行时回退到 Clash Verge 的内核。无需安装 npm 或 pip 包。
 
 ```sh
 node --test routing/unified/v1/*.test.cjs
 python3 -B routing/unified/v1/mihomo-check.py
 ```
 
-[策略测试](policy.test.cjs) 对照仓库已有的四份 YAML；[生成器测试](device-generator.test.cjs) 用内存中的表单事件及合成配置验证脚本。 [内核检查](mihomo-check.py) 在独立 `0700` 临时目录里分别解析桌面、PC v1、仅港澳、Android Tailscale 四个样本，保留完整规则和七个源，只运行 `verge-mihomo -t`。通过表示配置可解析，不代表已在真实客户端导入、下载了 MRS、登录了 Tailscale 或验证了实际流量。
+[策略测试](policy.test.cjs) 对照仓库已有的四份 YAML；[生成器测试](device-generator.test.cjs) 用内存中的表单事件及合成配置验证脚本。[内核检查](mihomo-check.py) 在独立 `0700` 临时目录里分别解析桌面、PC v1、仅港澳、Android Tailscale 四个样本，检查规则数依次为 15、17、15、15，每份均保留 10 个规则源。内核只运行 `-t`，通过表示配置可解析，不代表已下载 MRS、验证 CDN 实际命中或登录 Tailscale。
