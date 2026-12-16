@@ -1,4 +1,4 @@
-# RouteDeck Unified v1
+# RouteDeck Unified v1.1.0
 
 [policy.js](policy.js) 将已经展开的 `proxies` 转换为一套固定的 Mihomo 分流配置。普通桌面不需要设备配置。脚本会**取代**订阅的规则、规则源和代理组，不保留上游端口、TUN、hosts 等设置。需要保留的内网出口、规则和 DNS 必须来自可信的本地层。
 
@@ -23,6 +23,18 @@
 节点按显示名分类。信息节点、显式排除项、不支持的协议、带 `dialer-proxy` 的公网节点及多主地区歧义项会跳过。重复或带逗号的流量提示不会中断转换，`0.5x流量`、`大流量`、`不限流量` 不会被当作提示。没有命中五个主地区时，先过滤禁用地区标记，再归入 Other；`德国 CN2 GIA` 不会被当成 CN。**名称和连通性不能证明出口地区、账号资格或模型可用性。** 不可信的节点可用精确名称或正则排除。所有节点均须有非空字符串名称；仅对保留的出站检查非法分隔符、重名和保留名冲突。
 
 规则从上到下为：本机私有规则 → Tailscale 例外（两者合并去重、保留首次位置）→ private → LAN → Gemini → OpenAI → US → direct → CN 域名 → CN IP → 其余走 Proxy。Gemini 先于 US，避免被宽泛 Google 规则截获。七个 HTTP 规则源经 `RouteDeck-Proxy` 每 86400 秒检查，缓存位于 `./rules/routedeck/unified-v1/`。四个 YAML 源内嵌 [Gemini](../../rules/gemini.yaml)、[OpenAI](../../rules/openai.yaml)、[US](../../rules/us.yaml)、[direct](../../rules/direct.yaml) 的 18／4／8／1 条规则；三个 MRS 源没有内嵌副本，首次加载依赖远程可用性。
+
+### v1.1 的 Tailscale 路由
+
+**桌面及普通模式**未设置 `local.tailscale` 时，在 `privateRules` 之后、`RouteDeck-private` 之前按顺序补入以下规则。已有相同规则只保留第一次出现的位置。无需填写设备名或私有 Tailnet 域名，实际连接由系统路由处理。
+
+```text
+DOMAIN-SUFFIX,ts.net,DIRECT
+IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve
+```
+
+**Android 内置 Tailscale** 设置 `local.tailscale` 后，Tailnet 域名和两个网段仍指向内置出站。即使从桌面导入了上述三条 `DIRECT` 规则，也会移除完全相同的条目；其余私有规则仍优先。
 
 ## 本地层与设备 JSON
 
@@ -50,7 +62,7 @@ Android 模式示例（仅合成数据，实际使用时复用现有身份）：
 
 - 私有组必须列出静态成员。组成员与私有代理的 `dialer-proxy` 只引用本地出站或 `DIRECT`、`REJECT`、`REJECT-DROP`，不能成环。私有规则还可指向四个顶层入口，不允许 `MATCH` 或上游规则源。完整依赖校验在策略转换时执行。
 - 普通模式默认 `ipv6: false`，不输出 DNS，交给客户端。显式提供本机 `dns` 时使用该对象，默认关闭 DNS IPv6。可用 `ipv6.global` 和 `ipv6.dns` 分别显式开关；单独设置 `ipv6.dns` 不会创建 DNS 配置。
-- Tailscale 默认开启顶层 IPv6、关闭 DNS IPv6。优先使用本机 `dns`，否则复用输入 DNS，两者都无效则报错。Tailnet 域名通过 `ts://` 解析，域名和两个网段在 LAN 直连前路由到 Tailscale。可用 `tailscale.cidr4`、`tailscale.cidr6` 覆盖默认的 `100.64.0.0/10`、`fd7a:115c:a1e0::/48`。
+- 内置 Tailscale 默认开启顶层 IPv6、关闭 DNS IPv6。优先使用本机 `dns`，否则复用输入 DNS，两者都无效则报错。Tailnet 域名通过 `ts://` 解析，域名和两个网段在 LAN 直连前路由到 Tailscale。可用 `tailscale.cidr4`、`tailscale.cidr6` 覆盖默认的 `100.64.0.0/10`、`fd7a:115c:a1e0::/48`。
 - Fake-IP 黑名单添加域名例外；规则模式把真实 IP 例外放在首位；白名单转换为带 `MATCH,real-ip` 兜底的规则模式。无法安全转换的模式或通配符会报错。
 
 ## 本地合成验证

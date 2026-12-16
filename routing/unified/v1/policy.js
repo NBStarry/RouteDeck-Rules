@@ -78,14 +78,17 @@ function transform(config) {
   const privateProxies = list('privateProxies');
   const privateGroups = list('privateGroups');
   const ts = local.tailscale;
+  const defaultV4 = '100.64.0.0/10', defaultV6 = 'fd7a:115c:a1e0::/48';
+  const tsDirect = ['DOMAIN-SUFFIX,ts.net,DIRECT', `IP-CIDR,${defaultV4},DIRECT,no-resolve`,
+    `IP-CIDR6,${defaultV6},DIRECT,no-resolve`];
   const tsRules = [];
   if (ts !== undefined) {
     if (!object(ts) || typeof ts.domain !== 'string' || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(ts.domain) ||
         !object(ts.proxy) || ts.proxy.type !== 'tailscale' || !['name', 'hostname', 'state-dir'].every(k => nameOK(ts.proxy[k]))) {
       fail('invalid tailscale domain or proxy identity');
     }
-    const v4 = ts.cidr4 === undefined ? '100.64.0.0/10' : ts.cidr4;
-    const v6 = ts.cidr6 === undefined ? 'fd7a:115c:a1e0::/48' : ts.cidr6;
+    const v4 = ts.cidr4 === undefined ? defaultV4 : ts.cidr4;
+    const v6 = ts.cidr6 === undefined ? defaultV6 : ts.cidr6;
     if (typeof v4 !== 'string' || !/^(?:\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(v4) ||
         v4.split('/')[0].split('.').some(o => Number(o) > 255 || /^0\d/.test(o)) || Number(v4.split('/')[1]) > 32 ||
         typeof v6 !== 'string' || !/^[0-9a-f:]+\/\d{1,3}$/i.test(v6) || Number(v6.split('/')[1]) > 128) {
@@ -187,7 +190,10 @@ function transform(config) {
         (kind === 'RULE-SET' && !Object.prototype.hasOwnProperty.call(ruleProviders, value))) fail('unsupported private rule');
     if (!edges.has(target) && !builtins.includes(target) && !selectors.includes(target)) fail('unknown private rule target');
   }
-  const rules = Array.from(new Set(exceptions.concat(tsRules))).concat([
+  const priority = new Set(exceptions.concat(ts ? tsRules : tsDirect));
+  // A desktop import must not bypass the built-in Tailscale outbound.
+  if (ts) tsDirect.forEach(rule => priority.delete(rule));
+  const rules = Array.from(priority).concat([
     'RULE-SET,RouteDeck-private,DIRECT',
     'GEOIP,LAN,DIRECT,no-resolve',
     'RULE-SET,RouteDeck-gemini,RouteDeck-Gemini',

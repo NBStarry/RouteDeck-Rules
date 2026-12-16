@@ -9,12 +9,18 @@ const {main, transform} = require('./policy.js');
 
 const localKey = 'x-routedeck-local';
 const terminal = 'RouteDeck-Terminal-Reject';
+const tsDirect = [
+  'DOMAIN-SUFFIX,ts.net,DIRECT',
+  'IP-CIDR,100.64.0.0/10,DIRECT,no-resolve',
+  'IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve'
+];
 const fixed = [
   'RULE-SET,RouteDeck-private,DIRECT', 'GEOIP,LAN,DIRECT,no-resolve',
   'RULE-SET,RouteDeck-gemini,RouteDeck-Gemini', 'RULE-SET,RouteDeck-openai,RouteDeck-OpenAI',
   'RULE-SET,RouteDeck-us,RouteDeck-US', 'RULE-SET,RouteDeck-direct,DIRECT',
   'RULE-SET,RouteDeck-cn,DIRECT', 'RULE-SET,RouteDeck-cn-ip,DIRECT,no-resolve', 'MATCH,RouteDeck-Proxy'
 ];
+const desktopRules = [...tsDirect, ...fixed];
 const node = (name, type = 'vless') => ({name, type});
 const input = (...names) => ({proxies: names.map(n => node(n))});
 const local = (fields, other = {}) => ({...input('SG one'), ...other, [localKey]: {version: 2, ...fields}});
@@ -41,7 +47,7 @@ test('ES2017 script entry works without CommonJS; profile name and upstream deci
   assert.deepEqual(JSON.parse(runInNewContext(source + '\nJSON.stringify(main(x, "profile"))', {x}, {timeout: 1000})), out);
   assert.deepEqual(Object.keys(out).sort(), ['ipv6', 'proxies', 'proxy-groups', 'rule-providers', 'rules']);
   assert.equal(out.ipv6, false);
-  assert.deepEqual(out.rules, fixed);
+  assert.deepEqual(out.rules, desktopRules);
   assert(!out['rule-providers'].bad && !out['proxy-groups'].some(g => g.name === 'Upstream'));
   out.proxies[0].options.nested.pop();
   assert.deepEqual(x, before);
@@ -156,7 +162,19 @@ test('seven providers: exact public URLs, unique caches, payload bytes and fixed
       assert.equal(yaml.trimEnd(), ['payload:', ...p.payload.map(rule => '- ' + rule)].join('\n'));
     }
   }
-  assert.deepEqual(out.rules, fixed);
+  assert.deepEqual(out.rules, desktopRules);
+});
+
+test('desktop inserts Tailscale DIRECT after private overrides and before the private rule set', () => {
+  const office = 'IP-CIDR,100.72.0.0/16,RouteDeck-Proxy,no-resolve';
+  assert.deepEqual(main(input('JP')).rules, desktopRules);
+  assert.deepEqual(main(local({privateRules: [office]})).rules, [office, ...desktopRules]);
+});
+
+test('PC v1 retains the first occurrence of a pre-existing Tailscale DIRECT rule', () => {
+  const office = 'DOMAIN,office.example,DIRECT';
+  const privateRules = [tsDirect[1], office, tsDirect[1]];
+  assert.deepEqual(main(local({version: 1, privateRules})).rules, [tsDirect[1], office, tsDirect[0], tsDirect[2], ...fixed]);
 });
 
 test('PC v1 private graph, optional authorization, priority de-duplication, DNS and hosts are detached', () => {
@@ -168,7 +186,7 @@ test('PC v1 private graph, optional authorization, priority de-duplication, DNS 
   const before = structuredClone(x);
   const out = main(x);
   assert.deepEqual(main(local({...base, allowCurrentProfile: true}, input('JP', 'US'))), out);
-  assert.deepEqual(out.rules, [...base.privateRules.slice(0, 2), ...fixed]);
+  assert.deepEqual(out.rules, [...base.privateRules.slice(0, 2), ...desktopRules]);
   assert.deepEqual(out.hosts, base.hosts);
   assert.deepEqual(out.dns, {...base.dns, ipv6: false});
   assert.deepEqual(members(out, 'AI-Auto'), ['US']);
@@ -206,10 +224,19 @@ test('private targets and dependency closure reject collisions, dynamic sources,
     rejects(local({privateRules: [rule]}), /private rule/);
   }
   const rules = ['DIRECT', 'REJECT', 'REJECT-DROP', 'RouteDeck-Gemini', 'RouteDeck-OpenAI', 'RouteDeck-US', 'RouteDeck-Proxy'].map(t => 'DOMAIN,x.example,' + t);
-  assert.deepEqual(main(local({privateRules: rules})).rules, [...rules, ...fixed]);
+  assert.deepEqual(main(local({privateRules: rules})).rules, [...rules, ...desktopRules]);
 });
 
 const tailRule = 'DOMAIN-SUFFIX,taildemo.ts.net,Local-Tail';
+test('Android routes to the built-in Tailscale proxy even with imported desktop DIRECT rules', () => {
+  const office = 'DOMAIN,office.example,DIRECT';
+  for (const privateRules of [[office], [...tsDirect, office]]) {
+    const {rules} = main(local({tailscale: ts(), dns: {enable: true}, privateRules}));
+    assert.deepEqual(rules, [office, tailRule, 'IP-CIDR,100.64.0.0/10,Local-Tail,no-resolve',
+      'IP-CIDR6,fd7a:115c:a1e0::/48,Local-Tail,no-resolve', ...fixed]);
+  }
+});
+
 const exception = 'DOMAIN-SUFFIX,taildemo.ts.net,real-ip';
 for (const mode of ['blacklist', 'rule', 'whitelist']) test('Tailnet preserves DNS semantics in ' + mode + ' mode', () => {
   const filters = mode === 'rule' ? ['MATCH,fake-ip', exception] : ['+.example.org', '*.example.net', '.example.com', 'geosite:cn,private', 'rule-set:RouteDeck-cn'];
@@ -242,6 +269,7 @@ test('Tailnet overrides CIDRs and both IPv6 switches, and requires a valid ident
   const out = main(local({tailscale, dns: {nameserver: ['192.0.2.9']}, ipv6: {global: false, dns: true}}, {dns: {bad: true}}));
   assert.equal(out.ipv6, false); assert.equal(out.dns.ipv6, true); assert(!out.dns.bad);
   assert.deepEqual(out.rules.slice(1, 3), ['IP-CIDR,100.72.0.0/16,Local-Tail,no-resolve', 'IP-CIDR6,fd00:42::/48,Local-Tail,no-resolve']);
+  assert(!out.rules.some(rule => tsDirect.includes(rule)));
   for (const dns of [undefined, null, [], {}, {'nameserver-policy': []}, {'fake-ip-filter-mode': 'unknown'},
     {'fake-ip-filter': 'not an array'}, {'fake-ip-filter-mode': 'whitelist', 'fake-ip-filter': ['bad*.example']}]) {
     rejects(local({tailscale}, {dns}), /DNS|filter|whitelist/);

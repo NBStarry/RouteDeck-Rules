@@ -10,6 +10,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 CORE = Path('/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo')
+TS_DIRECT = ['DOMAIN-SUFFIX,ts.net,DIRECT', 'IP-CIDR,100.64.0.0/10,DIRECT,no-resolve',
+             'IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve']
 NODE = """
 const {main} = require(process.argv[1]);
 const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
@@ -28,7 +30,7 @@ def cases():
         'version': 1, 'allowCurrentProfile': True, 'excludeNodeNames': ['JP demo'],
         'privateProxies': [{'name': 'OfficeExit', 'type': 'socks5', 'server': '192.0.2.2', 'port': 1080}],
         'privateGroups': [{'name': 'Office', 'type': 'select', 'proxies': ['OfficeExit']}],
-        'privateRules': ['DOMAIN,office.example,Office', 'IP-CIDR,192.0.2.0/24,DIRECT,no-resolve'],
+        'privateRules': ['DOMAIN,office.example,Office', TS_DIRECT[1], 'IP-CIDR,192.0.2.0/24,DIRECT,no-resolve'],
         'hosts': {'office.example': '192.0.2.3'}, 'dns': {'enable': True, 'nameserver': ['192.0.2.53']}
     }
     yield 'pc-v1', pc
@@ -56,6 +58,16 @@ def check(label, profile, node):
             raise ValueError(f'{label}: unexpected top-level settings')
         if len(config['rule-providers']) != 7 or config['rules'][-1] != 'MATCH,RouteDeck-Proxy':
             raise ValueError(f'{label}: incomplete rules')
+        local = profile.get('x-routedeck-local', {})
+        if 'tailscale' in local:
+            prefix = ['DOMAIN-SUFFIX,taildemo.ts.net,Local-Tail', 'IP-CIDR,100.64.0.0/10,Local-Tail,no-resolve',
+                      'IP-CIDR6,fd7a:115c:a1e0::/48,Local-Tail,no-resolve']
+            if any(rule in config['rules'] for rule in TS_DIRECT):
+                raise ValueError(f'{label}: desktop DIRECT rules bypass built-in Tailscale')
+        else:
+            prefix = list(dict.fromkeys(local.get('privateRules', []) + TS_DIRECT))
+        if config['rules'][:len(prefix) + 1] != prefix + ['RULE-SET,RouteDeck-private,DIRECT']:
+            raise ValueError(f'{label}: unexpected private/Tailscale rule order')
         # JSON is valid YAML. Keep every generated provider, payload, proxy and rule intact.
         path = home / 'config.yaml'
         with path.open('x', encoding='utf-8') as f:
