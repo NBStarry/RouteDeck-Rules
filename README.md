@@ -18,6 +18,8 @@ https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/unified-v1.2.0/routin
 2. **添加远程 JS 覆写。** 在「覆写」中新建远程 JavaScript，名称填 `RouteDeck Unified`，地址粘贴上方固定版链接，保存并更新。
 3. **绑定并启用。** 编辑第 1 步的订阅，绑定 `RouteDeck Unified`，保存并重新应用。选择「规则」模式，在客户端关闭 IPv6、开启系统代理。到「代理」页确认出现 `RouteDeck-Gemini` 等策略组。
 
+**迁移提示：** 从 Clash Verge 等客户端迁移到 Clash Party 时，请让 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY` 的端口与混合端口一致（如统一用 `7890` 或 `7897`），并在 `NO_PROXY` 中保留局域网和 Tailscale 例外（如 `localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,*.ts.net,100.64.0.0/10`），避免 CLI、Electron 应用或 Syncthing 继续连接旧端口或让内网流量走代理。在 Windows 上修改系统环境变量后，请重启受影响的应用或刷新桌面会话使其生效。
+
 > 如果还要运行本地私有准备脚本，**务必关闭远程覆写和本地脚本的「全局」开关**，只在目标订阅按 `[本地脚本, RouteDeck Unified]` 的顺序绑定。不要让公共脚本执行两次。
 
 **系统级 Tailscale：** v1.2.0 在本地私有规则之后自动加入三条 `DIRECT` 规则：域名后缀 `ts.net`、IPv4 网段 `100.64.0.0/10`、IPv6 网段 `fd7a:115c:a1e0::/48`。无需填写私有域名。使用系统级 Tailscale 时，在系统代理绕过列表中保留 `*.ts.net` 和 `100.64.0.0/10`。
