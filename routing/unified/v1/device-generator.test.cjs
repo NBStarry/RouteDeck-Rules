@@ -39,7 +39,7 @@ test('public wrapper ignores the subscription marker, preserves input and enforc
   assert(!('x-routedeck-local' in out) && !('hosts' in out) && !('dns' in out));
   assert.equal(out.ipv6, false);
   assert.equal(out.proxies.length, 3);
-  assert.equal(out.rules.at(-1), 'MATCH,RouteDeck-Proxy');
+  assert.equal(out.rules.at(-1), 'MATCH,🌐 日常代理');
   input['proxy-providers'] = {invalid: {}};
   assert.throws(() => run(publicMode, input), /proxy-providers/);
 });
@@ -47,12 +47,14 @@ test('public wrapper ignores the subscription marker, preserves input and enforc
 test('single-file Android output preserves identity, v2 exclusions, custom CIDR, DNS, hosts and private exceptions', () => {
   const device = {...android(), privateProxies: [{name: 'Office', type: 'socks5'}],
     privateGroups: [{name: 'Local', type: 'select', proxies: ['Office']}], privateRules: ['DOMAIN,office.example,Local'],
-    dns: {nameserver: ['192.0.2.1']}, hosts: {'office.example': '192.0.2.2'}, ipv6: {global: true, dns: false}};
+    dns: {nameserver: ['192.0.2.1', 'https://dns.example/dns-query#RouteDeck-Proxy']}, hosts: {'office.example': '192.0.2.2'}, ipv6: {global: true, dns: false}};
   const before = structuredClone(device);
   const input = subscription(), original = structuredClone(input);
   const out = run(device, input);
   assert.deepEqual(device, before); assert.deepEqual(input, original);
   assert.deepEqual(out.proxies.find(p => p.type === 'tailscale'), device.tailscale.proxy);
+  assert.deepEqual(out['proxy-groups'].map(g => g.name), ['🌐 日常代理', '✨ Gemini·Google', '💬 ChatGPT·OpenAI', 'Local',
+    '🇸🇬 新加坡', '⚡ 自动·Gemini优先', '⚡ 自动·OpenAI优先']);
   assert.equal(out.dns['nameserver-policy']['+.taildemo.ts.net'], 'ts://Tail');
   assert.deepEqual(out.dns.nameserver, device.dns.nameserver);
   assert.deepEqual(out.hosts, device.hosts);

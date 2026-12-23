@@ -1,4 +1,4 @@
-# RouteDeck Unified v1.2.0
+# RouteDeck Unified v1.3.0
 
 [policy.js](policy.js) 将已经展开的 `proxies` 转换为一套固定的 Mihomo 分流配置。普通桌面不需要设备配置。脚本会**取代**订阅的规则、规则源和代理组，不保留上游端口、TUN、hosts 等设置。需要保留的内网出口、规则和 DNS 必须来自可信的本地层。
 
@@ -12,21 +12,40 @@
 
 ## 分流结果
 
-| 入口 | 默认与候选顺序 |
-| --- | --- |
-| `RouteDeck-Gemini` | Gemini-Auto，随后是 SG → JP → US → TW → Other 各非空地区 |
-| `RouteDeck-OpenAI`、`RouteDeck-US` | AI-Auto，随后是 US → SG → JP → TW → Other 各非空地区 |
-| `RouteDeck-Proxy` | SG → JP → US → TW → HK（含澳门）→ Other，跳过空地区，不加入 DIRECT |
+前三个组都是可手动切换的 `select`，默认选第一项，跳过空地区：
 
-两个 Auto 直接平铺公网节点，同地区保留输入顺序。Gemini-Auto 每 180 秒、AI-Auto 和地区池每 300 秒按需探测 `gstatic`。只有港澳节点时，三个 AI 入口和两个 Auto 各自直接选择拒绝终端，普通代理仍可用。清洗后没有公网节点则报错。
+| 入口（按显示顺序） | 默认与候选顺序 |
+| --- | --- |
+| `🌐 日常代理` | SG → JP → US → TW → HK（含澳门）→ Other，不加入 DIRECT |
+| `✨ Gemini·Google` | `⚡ 自动·Gemini优先` → SG → JP → US → TW → Other |
+| `💬 ChatGPT·OpenAI` | `⚡ 自动·OpenAI优先` → US → SG → JP → TW → Other |
+
+三个入口之后依次是原顺序的 `privateGroups`、非空地区组（🇸🇬 新加坡 → 🇯🇵 日本 → 🇺🇸 美国 → 🇹🇼 台湾 → 🇭🇰 香港 → 🌍 其他地区），最后是 Gemini、OpenAI 两个自动池。自动池设为 `hidden: true`，仍可从对应入口选择。它们按表中各自的地区顺序直接平铺公网节点，同地区保留输入顺序。
+
+地区组和自动池使用 `fallback`，按需探测 `gstatic`（`lazy: true`）。Gemini 自动池间隔 180 秒，OpenAI 自动池和地区组间隔 300 秒。只有港澳节点时，两个 AI 入口和两个自动池均改为仅含 `RouteDeck-Terminal-Reject` 的 `select`，仍只隐藏自动池，日常代理可用。清洗后没有公网节点则报错。
 
 节点按显示名分类。信息节点、显式排除项、不支持的协议、带 `dialer-proxy` 的公网节点及多主地区歧义项会跳过。重复或带逗号的流量提示不会中断转换，`0.5x流量`、`大流量`、`不限流量` 不会被当作提示。没有命中五个主地区时，先过滤禁用地区标记，再归入 Other；`德国 CN2 GIA` 不会被当成 CN。**名称和连通性不能证明出口地区、账号资格或模型可用性。** 不可信的节点可用精确名称或正则排除。所有节点均须有非空字符串名称；仅对保留的出站检查非法分隔符、重名和保留名冲突。
 
-规则从上到下为：本机私有规则 → Tailscale 例外（两者合并去重、保留首次位置）→ private → LAN → Gemini → OpenAI → US → direct → Apple CN → Microsoft CN → Steam CN → CN 域名 → CN IP → 其余走 Proxy。Gemini 先于 US，避免被宽泛 Google 规则截获。
+### 规则与出口
 
-**v1.2.0 新增国内 CDN 直连**：命中 MetaCubeX 的 `RouteDeck-apple-cn`、`RouteDeck-microsoft-cn` 或 `RouteDeck-steam-cn` 的更新和下载请求走 `DIRECT`。这三组规则排在 AI 规则之后，不会将三家服务的所有域名一律直连。
+先匹配本机私有规则和 Tailscale 例外（合并去重、保留首次位置），再按下表从上到下匹配。Claude / Anthropic 不再单独分流，默认走日常代理。
 
-10 个 HTTP 规则源经 `RouteDeck-Proxy` 每 86400 秒检查，缓存位于 `./rules/routedeck/unified-v1/`。四个 YAML 源内嵌 [Gemini](../../rules/gemini.yaml)、[OpenAI](../../rules/openai.yaml)、[US](../../rules/us.yaml)、[direct](../../rules/direct.yaml) 的 18／4／8／1 条规则；六个 MRS 源没有内嵌副本，首次加载依赖远程可用性。
+| 规则或规则源 | 内容 | 出口 |
+| --- | --- | --- |
+| `RouteDeck-private` → `GEOIP,LAN` | 私有域名、局域网地址 | `DIRECT` |
+| [RouteDeck-gemini](../../rules/gemini.yaml) | Gemini 等 18 条 | `✨ Gemini·Google` |
+| [RouteDeck-google](../../rules/google.yaml) | 4 条 `DOMAIN-SUFFIX`：`google.com`、`googleapis.com`、`gstatic.com`、`googleusercontent.com` | `✨ Gemini·Google` |
+| [RouteDeck-openai](../../rules/openai.yaml) | ChatGPT / OpenAI 4 条 | `💬 ChatGPT·OpenAI` |
+| [RouteDeck-direct](../../rules/direct.yaml) | `api.deepseek.com` 1 条 | `DIRECT` |
+| `RouteDeck-apple-cn` → `RouteDeck-microsoft-cn` → `RouteDeck-steam-cn` | 三家服务的国内 CDN，并非所有域名 | `DIRECT` |
+| `RouteDeck-cn` → `RouteDeck-cn-ip` | 国内域名、国内 IP | `DIRECT` |
+| `MATCH` | 其余流量 | `🌐 日常代理` |
+
+10 个 HTTP 规则源经 `🌐 日常代理` 每 86400 秒检查，缓存位于 `./rules/routedeck/unified-v1/`。表中四个 YAML 源沿用 `stable/v1` 路径，策略内嵌对应规则；六个 MetaCubeX MRS 源没有内嵌副本，首次加载依赖远程可用性。
+
+### 从旧版迁移
+
+升级前手动检查本机 `privateRules` 和 `dns` 中的组名引用。将 `RouteDeck-Proxy`、`RouteDeck-Gemini`、`RouteDeck-OpenAI` 分别换成上表的日常、Gemini、OpenAI 入口全名（含图标）。`RouteDeck-US` 入口和 `RouteDeck-us` 规则源已移除，[us.yaml](../../rules/us.yaml) 仅供旧版使用。原 US 规则请按用途拆分或删除，不能用 Google 源替代 Claude 规则。策略不会自动改写旧名；使用生成器的设备请更新设备 JSON 后重新生成脚本。
 
 ### v1.1 的 Tailscale 路由
 
@@ -64,7 +83,7 @@ Android 模式示例（仅合成数据，实际使用时复用现有身份）：
 }
 ```
 
-- 私有组必须列出静态成员。组成员与私有代理的 `dialer-proxy` 只引用本地出站或 `DIRECT`、`REJECT`、`REJECT-DROP`，不能成环。私有规则还可指向四个顶层入口，不允许 `MATCH` 或上游规则源。完整依赖校验在策略转换时执行。
+- 私有组必须列出静态成员。组成员与私有代理的 `dialer-proxy` 只引用本地出站或 `DIRECT`、`REJECT`、`REJECT-DROP`，不能成环。私有规则还可指向三个顶层入口，不允许 `MATCH` 或上游规则源。完整依赖校验在策略转换时执行。
 - 普通模式默认 `ipv6: false`，不输出 DNS，交给客户端。显式提供本机 `dns` 时使用该对象，默认关闭 DNS IPv6。可用 `ipv6.global` 和 `ipv6.dns` 分别显式开关；单独设置 `ipv6.dns` 不会创建 DNS 配置。
 - 内置 Tailscale 默认开启顶层 IPv6、关闭 DNS IPv6。优先使用本机 `dns`，否则复用输入 DNS，两者都无效则报错。Tailnet 域名通过 `ts://` 解析，域名和两个网段在 LAN 直连前路由到 Tailscale。可用 `tailscale.cidr4`、`tailscale.cidr6` 覆盖默认的 `100.64.0.0/10`、`fd7a:115c:a1e0::/48`。
 - Fake-IP 黑名单添加域名例外；规则模式把真实 IP 例外放在首位；白名单转换为带 `MATCH,real-ip` 兜底的规则模式。无法安全转换的模式或通配符会报错。

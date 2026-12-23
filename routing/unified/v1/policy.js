@@ -1,4 +1,4 @@
-// RouteDeck Unified v1. A local marker must come from a trusted preparation step.
+// RouteDeck Unified v1.3.0. A local marker must come from a trusted preparation step.
 function main(config) {
   return transform(config);
 }
@@ -36,13 +36,15 @@ function transform(config) {
     try { return new RegExp(source); } catch (_) { fail('invalid excludePatterns regex'); }
   });
 
-  const regions = ['SG', 'JP', 'US', 'TW', 'HK', 'Other'];
-  const regional = r => 'RouteDeck-Region-' + r;
-  const selectors = ['RouteDeck-Gemini', 'RouteDeck-OpenAI', 'RouteDeck-US', 'RouteDeck-Proxy'];
+  const regions = {SG: '🇸🇬 新加坡', JP: '🇯🇵 日本', US: '🇺🇸 美国', TW: '🇹🇼 台湾', HK: '🇭🇰 香港', Other: '🌍 其他地区'};
+  const regional = r => regions[r];
+  const daily = '🌐 日常代理', gemini = '✨ Gemini·Google', openai = '💬 ChatGPT·OpenAI';
+  const selectors = [daily, gemini, openai];
+  const geminiAuto = '⚡ 自动·Gemini优先', openaiAuto = '⚡ 自动·OpenAI优先';
   const terminal = 'RouteDeck-Terminal-Reject';
   const builtins = ['DIRECT', 'REJECT', 'REJECT-DROP'];
-  const reserved = new Set(builtins.concat(selectors, regions.map(regional),
-    'GLOBAL', 'PASS', 'COMPATIBLE', terminal, 'RouteDeck-Gemini-Auto', 'RouteDeck-AI-Auto'));
+  const reserved = new Set(builtins.concat(selectors, Object.values(regions),
+    'GLOBAL', 'PASS', 'COMPATIBLE', terminal, geminiAuto, openaiAuto));
   function register(item) {
     if (!object(item) || !nameOK(item.name) || reserved.has(item.name)) fail('invalid or duplicate outbound name');
     reserved.add(item.name);
@@ -130,30 +132,27 @@ function transform(config) {
   }
   for (const name of edges.keys()) visit(name);
 
-  const groups = privateGroups.slice();
   function select(name, proxies) {
-    groups.push({name, type: 'select', proxies: proxies.length ? proxies : [terminal]});
+    return {name, type: 'select', proxies: proxies.length ? proxies : [terminal]};
   }
   function fallback(name, proxies, interval) {
-    groups.push({name, type: 'fallback', proxies, url: 'https://www.gstatic.com/generate_204', interval, lazy: true});
+    return {name, type: 'fallback', proxies, url: 'https://www.gstatic.com/generate_204', interval, lazy: true};
   }
-  const active = regions.filter(r => members[r].length);
-  for (const r of active) fallback(regional(r), members[r], 300);
-  function auto(name, order, interval) {
+  const active = Object.keys(regions).filter(r => members[r].length);
+  const pools = [];
+  function aiSelector(name, auto, order, interval) {
     const available = order.filter(r => members[r].length);
-    if (!available.length) {
-      select(name, []);
-      return [];
-    }
-    fallback(name, [].concat(...available.map(r => members[r])), interval);
-    return [name].concat(available.map(regional));
+    const proxies = [].concat(...available.map(r => members[r]));
+    const pool = proxies.length ? fallback(auto, proxies, interval) : select(auto, []);
+    pool.hidden = true;
+    pools.push(pool);
+    return select(name, available.length ? [auto].concat(available.map(regional)) : []);
   }
-  const gemini = auto('RouteDeck-Gemini-Auto', ['SG', 'JP', 'US', 'TW', 'Other'], 180);
-  const ai = auto('RouteDeck-AI-Auto', ['US', 'SG', 'JP', 'TW', 'Other'], 300);
-  select('RouteDeck-Gemini', gemini);
-  select('RouteDeck-OpenAI', ai);
-  select('RouteDeck-US', ai.slice());
-  select('RouteDeck-Proxy', active.map(regional));
+  const groups = [
+    select(daily, active.map(regional)),
+    aiSelector(gemini, geminiAuto, ['SG', 'JP', 'US', 'TW', 'Other'], 180),
+    aiSelector(openai, openaiAuto, ['US', 'SG', 'JP', 'TW', 'Other'], 300)
+  ].concat(privateGroups, active.map(r => fallback(regional(r), members[r], 300)), pools);
 
   const suffixes = domains => domains.map(d => 'DOMAIN-SUFFIX,' + d);
   const payloads = {
@@ -161,8 +160,8 @@ function transform(config) {
       'generativelanguage.googleapis.com', 'antigravity-pa.googleapis.com', 'oauthaccountmanager.googleapis.com',
       'oauth2.googleapis.com', 'play.googleapis.com', 'www.googleapis.com', 'clients4.google.com'].map(d => 'DOMAIN,' + d)
       .concat(suffixes(['gemini.google.com', 'aistudio.google.com', 'ai.google.dev', 'deepmind.com', 'deepmind.google', 'makersuite.google.com', 'gvt2.com', 'policies.google.com'])),
+    google: suffixes(['google.com', 'googleapis.com', 'gstatic.com', 'googleusercontent.com']),
     openai: suffixes(['chatgpt.com', 'openai.com', 'oaistatic.com', 'oaiusercontent.com']),
-    us: suffixes(['anthropic.com', 'claude.ai', 'claude.com', 'claudeusercontent.com', 'google.com', 'googleapis.com', 'gstatic.com', 'googleusercontent.com']),
     direct: ['DOMAIN,api.deepseek.com']
   };
   const ruleProviders = {};
@@ -170,7 +169,7 @@ function transform(config) {
   const geo = 'https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/';
   function provider(key, behavior, format, url) {
     const p = {type: 'http', behavior, format, url, path: './rules/routedeck/unified-v1/' + key + '.' + format,
-      interval: 86400, proxy: 'RouteDeck-Proxy'};
+      interval: 86400, proxy: daily};
     if (payloads[key]) p.payload = payloads[key];
     ruleProviders['RouteDeck-' + key] = p;
   }
@@ -199,16 +198,16 @@ function transform(config) {
   const rules = Array.from(priority).concat([
     'RULE-SET,RouteDeck-private,DIRECT',
     'GEOIP,LAN,DIRECT,no-resolve',
-    'RULE-SET,RouteDeck-gemini,RouteDeck-Gemini',
-    'RULE-SET,RouteDeck-openai,RouteDeck-OpenAI',
-    'RULE-SET,RouteDeck-us,RouteDeck-US',
+    `RULE-SET,RouteDeck-gemini,${gemini}`,
+    `RULE-SET,RouteDeck-google,${gemini}`,
+    `RULE-SET,RouteDeck-openai,${openai}`,
     'RULE-SET,RouteDeck-direct,DIRECT',
     'RULE-SET,RouteDeck-apple-cn,DIRECT',
     'RULE-SET,RouteDeck-microsoft-cn,DIRECT',
     'RULE-SET,RouteDeck-steam-cn,DIRECT',
     'RULE-SET,RouteDeck-cn,DIRECT',
     'RULE-SET,RouteDeck-cn-ip,DIRECT,no-resolve',
-    'MATCH,RouteDeck-Proxy'
+    `MATCH,${daily}`
   ]);
   const ipv6 = local.ipv6 === undefined ? {} : local.ipv6;
   if (!object(ipv6) || ['global', 'dns'].some(k => ipv6[k] !== undefined && typeof ipv6[k] !== 'boolean')) fail('invalid local ipv6');

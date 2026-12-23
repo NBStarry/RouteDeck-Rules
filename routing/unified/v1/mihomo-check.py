@@ -61,8 +61,14 @@ def check(label, profile, node):
             raise ValueError(f'{label}: unexpected top-level settings')
         providers = len(config['rule-providers'])
         rules = len(config['rules'])
-        if providers != 10 or rules != RULE_COUNTS[label] or config['rules'][-1] != 'MATCH,RouteDeck-Proxy':
+        if providers != 10 or rules != RULE_COUNTS[label] or config['rules'][-1] != 'MATCH,🌐 日常代理':
             raise ValueError(f'{label}: unexpected rule chain ({rules} rules, {providers} providers)')
+        groups = config['proxy-groups']
+        if [g['name'] for g in groups[:3]] != ['🌐 日常代理', '✨ Gemini·Google', '💬 ChatGPT·OpenAI']:
+            raise ValueError(f'{label}: unexpected entry group order')
+        if ([g['name'] for g in groups[-2:]] != ['⚡ 自动·Gemini优先', '⚡ 自动·OpenAI优先'] or
+                any(g.get('hidden') is not True for g in groups[-2:])):
+            raise ValueError(f'{label}: expected two hidden automatic groups at the end')
         local = profile.get('x-routedeck-local', {})
         if 'tailscale' in local:
             prefix = ['DOMAIN-SUFFIX,taildemo.ts.net,Local-Tail', 'IP-CIDR,100.64.0.0/10,Local-Tail,no-resolve',
@@ -82,7 +88,7 @@ def check(label, profile, node):
                                 env=env, timeout=20, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if parsed.returncode:
             raise SystemExit(f'{label}: {CORE.name} -t exit {parsed.returncode}\n{parsed.stdout.strip()}')
-        print(f'{label}: {CORE.name} -t exit 0; {len(config["proxy-groups"])} groups, '
+        print(f'{label}: {CORE.name} -t exit 0; {len(groups)} groups, '
               f'{rules} rules, {providers} providers')
 
 

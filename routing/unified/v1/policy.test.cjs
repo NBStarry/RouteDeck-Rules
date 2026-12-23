@@ -9,6 +9,11 @@ const {main, transform} = require('./policy.js');
 
 const localKey = 'x-routedeck-local';
 const terminal = 'RouteDeck-Terminal-Reject';
+const daily = '🌐 日常代理', gemini = '✨ Gemini·Google', openai = '💬 ChatGPT·OpenAI';
+const entries = [daily, gemini, openai];
+const geminiAuto = '⚡ 自动·Gemini优先', openaiAuto = '⚡ 自动·OpenAI优先';
+const region = {SG: '🇸🇬 新加坡', JP: '🇯🇵 日本', US: '🇺🇸 美国', TW: '🇹🇼 台湾', HK: '🇭🇰 香港', Other: '🌍 其他地区'};
+const regions = Object.values(region);
 const tsDirect = [
   'DOMAIN-SUFFIX,ts.net,DIRECT',
   'IP-CIDR,100.64.0.0/10,DIRECT,no-resolve',
@@ -16,19 +21,18 @@ const tsDirect = [
 ];
 const fixed = [
   'RULE-SET,RouteDeck-private,DIRECT', 'GEOIP,LAN,DIRECT,no-resolve',
-  'RULE-SET,RouteDeck-gemini,RouteDeck-Gemini', 'RULE-SET,RouteDeck-openai,RouteDeck-OpenAI',
-  'RULE-SET,RouteDeck-us,RouteDeck-US', 'RULE-SET,RouteDeck-direct,DIRECT',
+  `RULE-SET,RouteDeck-gemini,${gemini}`, `RULE-SET,RouteDeck-google,${gemini}`,
+  `RULE-SET,RouteDeck-openai,${openai}`, 'RULE-SET,RouteDeck-direct,DIRECT',
   'RULE-SET,RouteDeck-apple-cn,DIRECT', 'RULE-SET,RouteDeck-microsoft-cn,DIRECT',
   'RULE-SET,RouteDeck-steam-cn,DIRECT',
-  'RULE-SET,RouteDeck-cn,DIRECT', 'RULE-SET,RouteDeck-cn-ip,DIRECT,no-resolve', 'MATCH,RouteDeck-Proxy'
+  'RULE-SET,RouteDeck-cn,DIRECT', 'RULE-SET,RouteDeck-cn-ip,DIRECT,no-resolve', `MATCH,${daily}`
 ];
 const desktopRules = [...tsDirect, ...fixed];
 const node = (name, type = 'vless') => ({name, type});
 const input = (...names) => ({proxies: names.map(n => node(n))});
 const local = (fields, other = {}) => ({...input('SG one'), ...other, [localKey]: {version: 2, ...fields}});
-const group = (out, id) => out['proxy-groups'].find(g => g.name === 'RouteDeck-' + id);
-const members = (out, id) => group(out, id).proxies;
-const regions = (...ids) => ids.map(r => 'RouteDeck-Region-' + r);
+const groupNames = out => out['proxy-groups'].map(g => g.name);
+const members = (out, name) => out['proxy-groups'].find(g => g.name === name).proxies;
 const ts = () => ({domain: 'taildemo.ts.net', proxy: {name: 'Local-Tail', type: 'tailscale', hostname: 'demo-phone', 'state-dir': 'synthetic-state', udp: true}});
 function rejects(config, pattern) {
   const before = structuredClone(config);
@@ -59,7 +63,8 @@ test('reject malformed entries and enforce strict names for retained nodes', () 
   for (const value of [null, {}, {proxies: {}}, ...[null, [], {bad: {}}].map(v => ({...input('JP'), 'proxy-providers': v}))]) {
     rejects(value, /configuration|proxies|proxy-providers/);
   }
-  for (const name of ['', '  ', 'a\nb', 'a,b', 'a\rb', null, 'DIRECT', terminal, 'RouteDeck-Region-HK', 'RouteDeck-AI-Auto', 'RouteDeck-Proxy']) {
+  for (const name of ['', '  ', 'a\nb', 'a,b', 'a\rb', null, 'DIRECT', 'REJECT', 'REJECT-DROP', 'GLOBAL', 'PASS', 'COMPATIBLE',
+    terminal, ...entries, ...regions, geminiAuto, openaiAuto]) {
     rejects(input('JP', name), /name/);
   }
   rejects({proxies: [node('JP'), null]}, /name/);
@@ -74,8 +79,8 @@ test('skip duplicate banners with commas but keep traffic multiplier and quota l
   const good = ['🇺🇸 US 0.5x流量', 'US 大流量', 'US 不限流量'];
   const out = main(input(banner, banner, 'Traffic: bad', 'Traffic: bad', ...good));
   assert.deepEqual(out.proxies.slice(0, -1).map(p => p.name), good);
-  assert.deepEqual(members(out, 'Region-US'), good);
-  assert.deepEqual(members(out, 'AI-Auto'), good);
+  assert.deepEqual(members(out, region.US), good);
+  assert.deepEqual(members(out, openaiAuto), good);
 });
 
 test('filtered entries neither reserve names nor require outbound-safe delimiters', () => {
@@ -94,7 +99,7 @@ test('only supported single-hop public protocols survive; ignored junk never poi
   const out = main({proxies: good.concat(junk.map(n => node('JP ' + n)), node('socks', 'socks5'), node('wg', 'wireguard'),
     {name: 'empty'}, {...node('HK'), 'dialer-proxy': 'DIRECT'}, {...node('TW'), 'dialer-proxy': ''})});
   assert.deepEqual(out.proxies, good.concat({name: terminal, type: 'reject'}));
-  assert.deepEqual(members(out, 'Region-US'), good.map(n => n.name));
+  assert.deepEqual(members(out, region.US), good.map(n => n.name));
 });
 
 test('region boundaries and aliases, CN2 transit, banned destinations and ambiguous compact labels', () => {
@@ -110,37 +115,44 @@ test('region boundaries and aliases, CN2 transit, banned destinations and ambigu
     '港美专线', 'HK US', '香港-日本', 'TW to SG', 'USA 🇲🇴', '大阪新加坡'];
   const names = Object.values(byRegion).flat();
   const out = main(input(...names, ...blocked));
-  for (const [r, list] of Object.entries(byRegion)) assert.deepEqual(members(out, 'Region-' + r), list);
+  for (const [r, list] of Object.entries(byRegion)) assert.deepEqual(members(out, region[r]), list);
   assert.deepEqual(out.proxies.slice(0, -1).map(p => p.name), names);
 });
 
 test('ordered flat fallback pools do not embed regions, DIRECT or terminal rejection', () => {
   const out = main(input('US 2', 'TW', 'HK', 'JP', 'SG 2', 'Berlin', 'US 1', 'SG 1', 'MO'));
-  assert.deepEqual(members(out, 'Gemini-Auto'), ['SG 2', 'SG 1', 'JP', 'US 2', 'US 1', 'TW', 'Berlin']);
-  assert.deepEqual(members(out, 'AI-Auto'), ['US 2', 'US 1', 'SG 2', 'SG 1', 'JP', 'TW', 'Berlin']);
-  assert.deepEqual(members(out, 'Gemini'), ['RouteDeck-Gemini-Auto', ...regions('SG', 'JP', 'US', 'TW', 'Other')]);
-  for (const id of ['OpenAI', 'US']) assert.deepEqual(members(out, id), ['RouteDeck-AI-Auto', ...regions('US', 'SG', 'JP', 'TW', 'Other')]);
-  assert.deepEqual(members(out, 'Proxy'), regions('SG', 'JP', 'US', 'TW', 'HK', 'Other'));
+  assert.deepEqual(groupNames(out), [...entries, ...regions, geminiAuto, openaiAuto]);
+  assert.deepEqual(members(out, geminiAuto), ['SG 2', 'SG 1', 'JP', 'US 2', 'US 1', 'TW', 'Berlin']);
+  assert.deepEqual(members(out, openaiAuto), ['US 2', 'US 1', 'SG 2', 'SG 1', 'JP', 'TW', 'Berlin']);
+  assert.deepEqual(members(out, gemini), [geminiAuto, region.SG, region.JP, region.US, region.TW, region.Other]);
+  assert.deepEqual(members(out, openai), [openaiAuto, region.US, region.SG, region.JP, region.TW, region.Other]);
+  assert.deepEqual(members(out, daily), regions);
   for (const g of out['proxy-groups']) {
     assert(g.proxies.length && !g.proxies.includes('DIRECT') && !g.proxies.includes(terminal));
-    if (g.name.includes('Region-') || g.name.endsWith('-Auto')) {
-      assert.deepEqual([g.type, g.url, g.interval, g.lazy], ['fallback', 'https://www.gstatic.com/generate_204', g.name === 'RouteDeck-Gemini-Auto' ? 180 : 300, true]);
+    assert.equal(g.hidden, [geminiAuto, openaiAuto].includes(g.name) ? true : undefined);
+    if (!entries.includes(g.name)) {
+      assert.deepEqual([g.type, g.url, g.interval, g.lazy], ['fallback', 'https://www.gstatic.com/generate_204', g.name === geminiAuto ? 180 : 300, true]);
     } else assert.equal(g.type, 'select');
   }
   const sparse = main(input('TW', 'HK'));
-  assert.equal(group(sparse, 'Region-US'), undefined);
-  assert.deepEqual(members(sparse, 'AI-Auto'), ['TW']);
-  assert.deepEqual(members(sparse, 'US'), ['RouteDeck-AI-Auto', ...regions('TW')]);
+  assert.deepEqual(groupNames(sparse), [...entries, region.TW, region.HK, geminiAuto, openaiAuto]);
+  assert.deepEqual(members(sparse, daily), [region.TW, region.HK]);
+  for (const [entry, pool] of [[gemini, geminiAuto], [openai, openaiAuto]]) {
+    assert.deepEqual(members(sparse, pool), ['TW']);
+    assert.deepEqual(members(sparse, entry), [pool, region.TW]);
+  }
 });
 
 test('HK/MO-only subscriptions reject each AI entry directly while Proxy stays usable', () => {
   const out = main(input('HK', 'MO'));
-  for (const id of ['Gemini', 'OpenAI', 'US', 'Gemini-Auto', 'AI-Auto']) {
-    assert.deepEqual(group(out, id), {name: 'RouteDeck-' + id, type: 'select', proxies: [terminal]});
-  }
-  assert.deepEqual(members(out, 'Proxy'), regions('HK'));
-  assert.deepEqual(members(out, 'Region-HK'), ['HK', 'MO']);
-  assert.equal(out['proxy-groups'].length, 7);
+  assert.deepEqual(out['proxy-groups'], [
+    {name: daily, type: 'select', proxies: [region.HK]},
+    {name: gemini, type: 'select', proxies: [terminal]},
+    {name: openai, type: 'select', proxies: [terminal]},
+    {name: region.HK, type: 'fallback', proxies: ['HK', 'MO'], url: 'https://www.gstatic.com/generate_204', interval: 300, lazy: true},
+    {name: geminiAuto, type: 'select', proxies: [terminal], hidden: true},
+    {name: openaiAuto, type: 'select', proxies: [terminal], hidden: true}
+  ]);
 });
 
 test('ten providers: exact URLs, safe cache paths, payloads and AI before domestic CDN rules', () => {
@@ -150,12 +162,15 @@ test('ten providers: exact URLs, safe cache paths, payloads and AI before domest
     private: 'geosite/private', 'apple-cn': 'geosite/apple-cn', 'microsoft-cn': 'geosite/microsoft@cn',
     'steam-cn': 'geosite/steam@cn', cn: 'geosite/cn', 'cn-ip': 'geoip/cn'
   };
-  const counts = {gemini: 18, openai: 4, us: 8, direct: 1};
+  const counts = {gemini: 18, google: 4, openai: 4, direct: 1};
   assert.equal(Object.keys(providers).length, 10);
+  assert.deepEqual(providers['RouteDeck-google'].payload, [
+    'DOMAIN-SUFFIX,google.com', 'DOMAIN-SUFFIX,googleapis.com', 'DOMAIN-SUFFIX,gstatic.com', 'DOMAIN-SUFFIX,googleusercontent.com'
+  ]);
   for (const key of Object.keys({...counts, ...mrs})) {
     const p = providers['RouteDeck-' + key];
     const format = mrs[key] ? 'mrs' : 'yaml';
-    assert.deepEqual([p.type, p.format, p.behavior, p.interval, p.proxy], ['http', format, key === 'cn-ip' ? 'ipcidr' : mrs[key] ? 'domain' : 'classical', 86400, 'RouteDeck-Proxy']);
+    assert.deepEqual([p.type, p.format, p.behavior, p.interval, p.proxy], ['http', format, key === 'cn-ip' ? 'ipcidr' : mrs[key] ? 'domain' : 'classical', 86400, daily]);
     assert.equal(p.path, `./rules/routedeck/unified-v1/${key}.${format}`);
     if (mrs[key]) {
       assert.equal(p.url, 'https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/' + mrs[key] + '.mrs');
@@ -163,6 +178,7 @@ test('ten providers: exact URLs, safe cache paths, payloads and AI before domest
     } else {
       assert.equal(p.url, `https://raw.githubusercontent.com/NBStarry/RouteDeck-Rules/stable/v1/routing/rules/${key}.yaml`);
       assert.equal(p.payload.length, counts[key]);
+      assert.doesNotMatch(p.payload.join('\n'), /claude|anthropic/i);
       const yaml = readFileSync(join(__dirname, '../../rules', key + '.yaml'), 'utf8');
       assert.equal(yaml.trimEnd(), ['payload:', ...p.payload.map(rule => '- ' + rule)].join('\n'));
     }
@@ -171,7 +187,7 @@ test('ten providers: exact URLs, safe cache paths, payloads and AI before domest
 });
 
 test('desktop inserts Tailscale DIRECT after private overrides and before the private rule set', () => {
-  const office = 'IP-CIDR,100.72.0.0/16,RouteDeck-Proxy,no-resolve';
+  const office = `IP-CIDR,100.72.0.0/16,${daily},no-resolve`;
   assert.deepEqual(main(input('JP')).rules, desktopRules);
   assert.deepEqual(main(local({privateRules: [office]})).rules, [office, ...desktopRules]);
 });
@@ -184,9 +200,9 @@ test('PC v1 retains the first occurrence of a pre-existing Tailscale DIRECT rule
 
 test('PC v1 private graph, optional authorization, priority de-duplication, DNS and hosts are detached', () => {
   const base = {version: 1, excludeNodeNames: ['JP'], privateProxies: [node('local', 'socks5')],
-    privateGroups: [{name: 'office', type: 'select', proxies: ['local', 'DIRECT']}],
+    privateGroups: [{name: 'office', type: 'select', proxies: ['local', 'DIRECT']}, {name: 'backup', type: 'select', proxies: ['office']}],
     privateRules: ['DOMAIN,office.example,office', 'IP-CIDR,192.0.2.0/24,local,no-resolve', 'DOMAIN,office.example,office'],
-    dns: {ipv6: true, nameserver: ['192.0.2.1']}, hosts: {'office.example': '192.0.2.2'}};
+    dns: {ipv6: true, nameserver: ['192.0.2.1', 'https://dns.example/dns-query#RouteDeck-Proxy']}, hosts: {'office.example': '192.0.2.2'}};
   const x = local(base, input('JP', 'US'));
   const before = structuredClone(x);
   const out = main(x);
@@ -194,16 +210,18 @@ test('PC v1 private graph, optional authorization, priority de-duplication, DNS 
   assert.deepEqual(out.rules, [...base.privateRules.slice(0, 2), ...desktopRules]);
   assert.deepEqual(out.hosts, base.hosts);
   assert.deepEqual(out.dns, {...base.dns, ipv6: false});
-  assert.deepEqual(members(out, 'AI-Auto'), ['US']);
+  assert.deepEqual(groupNames(out), [...entries, 'office', 'backup', region.US, geminiAuto, openaiAuto]);
+  assert.deepEqual(out['proxy-groups'].slice(3, 5), base.privateGroups);
+  assert.deepEqual(members(out, openaiAuto), ['US']);
   assert(!Object.hasOwn(out, localKey));
-  out.dns.nameserver.pop(); out.proxies[0].type = 'changed'; out['proxy-groups'][0].proxies.pop();
+  out.dns.nameserver.pop(); out.proxies[0].type = 'changed'; members(out, 'office').pop();
   assert.deepEqual(x, before);
   rejects(local({version: 1, allowCurrentProfile: false}), /authorized/);
 });
 
 test('v2 exclusions and independent IPv6 toggles; malformed local fields fail atomically', () => {
   const out = main(local({excludeNodeNames: ['US'], excludePatterns: ['^SG [0-9]+$', 'trial$'], ipv6: {global: true}}, input('US', 'US 1', 'SG 1', 'JP trial', 'SG test')));
-  assert.deepEqual(members(out, 'Gemini-Auto'), ['SG test', 'US 1']);
+  assert.deepEqual(members(out, geminiAuto), ['SG test', 'US 1']);
   assert.equal(out.ipv6, true); assert(!('dns' in out));
   const dns = main(local({dns: {enable: true}, ipv6: {dns: true}}));
   assert.equal(dns.ipv6, false); assert.equal(dns.dns.ipv6, true);
@@ -219,7 +237,7 @@ test('private targets and dependency closure reject collisions, dynamic sources,
     {privateProxies: [{...node('a'), 'dialer-proxy': 'a', proxies: []}]}
   ]) rejects(local(fields), /cycle/);
   for (const fields of [
-    {privateProxies: [node('SG one')]}, {privateGroups: [g('RouteDeck-Proxy', 'DIRECT')]},
+    {privateProxies: [node('SG one')]}, {privateGroups: [g(daily, 'DIRECT')]}, {privateGroups: [g('a', daily)]},
     {privateGroups: [g('a', 'SG one')]}, {privateGroups: [g('a', 'vendor')]},
     {privateGroups: [{...g('a', 'DIRECT'), 'include-all': true}]}, {privateGroups: [{...g('a', 'DIRECT'), use: ['x']}]},
     {privateProxies: [{...node('p'), 'dialer-proxy': 'vendor'}]}
@@ -228,7 +246,10 @@ test('private targets and dependency closure reject collisions, dynamic sources,
     'RULE-SET,unknown,DIRECT', 'DOMAIN,x,DIRECT,bad', 'DOMAIN,x\nMATCH,DIRECT', 'DOMAIN,,REJECT', 'DOMAIN,x,PASS']) {
     rejects(local({privateRules: [rule]}), /private rule/);
   }
-  const rules = ['DIRECT', 'REJECT', 'REJECT-DROP', 'RouteDeck-Gemini', 'RouteDeck-OpenAI', 'RouteDeck-US', 'RouteDeck-Proxy'].map(t => 'DOMAIN,x.example,' + t);
+  for (const target of [...regions, geminiAuto, openaiAuto, terminal, 'RouteDeck-Gemini', 'RouteDeck-OpenAI', 'RouteDeck-US', 'RouteDeck-Proxy']) {
+    rejects(local({privateRules: ['DOMAIN,x,' + target]}), /private rule target/);
+  }
+  const rules = ['DIRECT', 'REJECT', 'REJECT-DROP', ...entries].map(t => 'DOMAIN,x.example,' + t);
   assert.deepEqual(main(local({privateRules: rules})).rules, [...rules, ...desktopRules]);
 });
 
